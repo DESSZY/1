@@ -1,170 +1,325 @@
-// Source - https://stackoverflow.com/a/73664281
-// Posted by Sreedhar_K, modified by community. See post 'Timeline' for change history
-// Retrieved 2026-12-25, License - CC BY-SA 4.0
-
 <!DOCTYPE html>
 <html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Hello World!</title>
-    <!-- linking to PyScript assets -->
-    <link rel="stylesheet" href="https://pyscript.net/alpha/pyscript.css" />
-    <script defer src="https://pyscript.net/alpha/pyscript.js"></script>
+    <title>Encrypt & Decrypt Terminals</title>
+
+    <!-- Modern PyScript -->
+    <link rel="stylesheet" href="https://pyscript.net/releases/2024.11.1/core.css" />
+    <script type="module" src="https://pyscript.net/releases/2024.11.1/core.js"></script>
+
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+      body {
+        margin: 0;
+        padding: 20px;
+        font-family: system-ui, -apple-system, sans-serif;
+        background: #0f172a;
+        color: #e2e8f0;
+      }
+      h1 {
+        text-align: center;
+        font-size: 1.4rem;
+        margin-bottom: 20px;
+      }
+      .grid {
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 20px;
+        max-width: 1200px;
+        margin: 0 auto;
+      }
+      @media (max-width: 800px) {
+        .grid {
+          grid-template-columns: 1fr;
+        }
+      }
+      .terminal {
+        background: #020617;
+        border: 1px solid #334155;
+        border-radius: 10px;
+        overflow: hidden;
+        display: flex;
+        flex-direction: column;
+        height: 460px;
+      }
+      .term-header {
+        background: #1e293b;
+        padding: 8px 14px;
+        font-size: 0.85rem;
+        font-weight: 600;
+        border-bottom: 1px solid #334155;
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+      }
+      .term-header button {
+        background: #334155;
+        color: #e2e8f0;
+        border: none;
+        border-radius: 4px;
+        padding: 3px 8px;
+        font-size: 0.75rem;
+        cursor: pointer;
+      }
+      .term-header button:hover {
+        background: #475569;
+      }
+      .term-output {
+        flex: 1;
+        padding: 12px;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 0.85rem;
+        line-height: 1.45;
+        overflow-y: auto;
+        white-space: pre-wrap;
+        word-break: break-all;
+        color: #4ade80;
+      }
+      .term-input-row {
+        display: flex;
+        align-items: center;
+        border-top: 1px solid #334155;
+        padding: 8px 12px;
+        background: #0b1220;
+        gap: 8px;
+      }
+      .term-prompt {
+        font-family: ui-monospace, monospace;
+        font-size: 0.85rem;
+        color: #38bdf8;
+        white-space: nowrap;
+      }
+      .term-input {
+        flex: 1;
+        background: transparent;
+        border: none;
+        color: #f8fafc;
+        font-family: ui-monospace, monospace;
+        font-size: 0.85rem;
+        outline: none;
+      }
+    </style>
   </head>
   <body>
-  <!-- Put Python code inside the the <py-script> tag -->
-        <py-script>
-          import hashlib
-          import os
-          
-          
-          def derive_keystream(key: bytes, nonce: bytes, length: int) -> bytes:
-            stream = bytearray()
-            counter = 0
-            while len(stream) < length:
-              block = hashlib.sha256(key + nonce + counter.to_bytes(8, "big")).digest()
-              stream.extend(block)
-              counter += 1
-            return bytes(stream[:length])
-          
-          
-          def substitute_bytes(data: bytearray, round_key: int) -> None:
-            for i in range(len(data)):
-              data[i] = ((data[i] * 37 + 11 + round_key) % 251) ^ (round_key & 0xFF)
-          
-          
-          def permute_and_diffuse(data: bytearray) -> None:
-            n = len(data)
-            if n < 2:
-              return
-            first = data[0]
-            for i in range(n - 1):
-              data[i] = data[i + 1]
-            data[-1] = first
-          
-            for i in range(n):
-              prev = data[i - 1] if i > 0 else data[-1]
-              val = data[i] ^ ((prev << 3) & 0xFF) ^ (prev >> 5)
-              data[i] = ((val << 1) | (val >> 7)) & 0xFF
-          
-          
-          def mix_keystream(data: bytearray, keystream: bytes, offset: int) -> None:
-            for i in range(len(data)):
-              data[i] ^= keystream[(offset + i) % len(keystream)]
-          
-          
-          def encrypt(plaintext: str, key: bytes, rounds: int = 4) -> str:
-            state = bytearray(plaintext.encode("utf-8"))
-            nonce = os.urandom(16)
-          
-            stream_len = max(len(state) * (rounds + 1), 32)
-            keystream = derive_keystream(key, nonce, stream_len)
-          
-            for r in range(rounds):
-              round_key = keystream[r % len(keystream)]
-              substitute_bytes(state, round_key)
-              permute_and_diffuse(state)
-              mix_keystream(state, keystream, r * len(state))
-          
-            return (nonce + bytes(state)).hex()
-          
-          
-          if __name__ == "__main__":
-            plaintext = input("Input: ")
-            key_input = input("Enter key (leave blank to generate random): ").strip()
-          
-            if key_input:
-              key = key_input.encode("utf-8")
-            else:
-              key = os.urandom(32)
-              print(f"random key (hex): {key.hex()}")
-          
-            rounds_input = input("Number of rounds [default 4]: ").strip()
-            rounds = int(rounds_input) if rounds_input else 4
-          
-            ciphertext_hex = encrypt(plaintext, key, rounds=rounds)
-            print(f"Ciphertext (hex): {ciphertext_hex}")
-    </py-script>
-    <py-script>
-        import hashlib
+    <h1>Python Encrypt / Decrypt Terminals</h1>
 
+    <div class="grid">
+      <!-- Terminal 1: Encrypt -->
+      <div class="terminal">
+        <div class="term-header">
+          <span>Terminal 1: encrypt.py</span>
+          <button id="enc-restart">Restart</button>
+        </div>
+        <div id="enc-out" class="term-output">Loading Python...</div>
+        <div class="term-input-row">
+          <span class="term-prompt">&gt;</span>
+          <input id="enc-in" class="term-input" type="text" placeholder="Type here and press Enter..." autocomplete="off" />
+        </div>
+      </div>
 
-        def derive_keystream(key: bytes, nonce: bytes, length: int) -> bytes:
-          stream = bytearray()
-          counter = 0
-          while len(stream) < length:
-            block = hashlib.sha256(key + nonce + counter.to_bytes(8, "big")).digest()
-            stream.extend(block)
-            counter += 1
-          return bytes(stream[:length])
-        
-        
-        def invert_substitute_bytes(data: bytearray, round_key: int) -> None:
-          inv_37 = pow(37, -1, 251)
-          mask = round_key & 0xFF
-          for i in range(len(data)):
-            z = data[i] ^ mask
-            data[i] = ((z - 11 - round_key) * inv_37) % 251
-        
-        
-        def invert_permute_and_diffuse(data: bytearray) -> None:
-          n = len(data)
-          if n < 2:
+      <!-- Terminal 2: Decrypt -->
+      <div class="terminal">
+        <div class="term-header">
+          <span>Terminal 2: decrypt.py</span>
+          <button id="dec-restart">Restart</button>
+        </div>
+        <div id="dec-out" class="term-output">Loading Python...</div>
+        <div class="term-input-row">
+          <span class="term-prompt">&gt;</span>
+          <input id="dec-in" class="term-input" type="text" placeholder="Type here and press Enter..." autocomplete="off" />
+        </div>
+      </div>
+    </div>
+
+    <script type="py">
+import hashlib
+import os
+from js import document
+from pyodide.ffi import create_proxy
+
+# --- Helper to drive each terminal box step-by-step ---
+class TerminalSession:
+    def __init__(self, out_id, in_id, restart_id, prompts, handler):
+        self.out_el = document.getElementById(out_id)
+        self.in_el = document.getElementById(in_id)
+        self.restart_el = document.getElementById(restart_id)
+        self.prompts = prompts
+        self.handler = handler
+        self.answers = []
+        self.step = 0
+
+        self.in_el.addEventListener("keydown", create_proxy(self._on_key))
+        self.restart_el.addEventListener("click", create_proxy(self.reset))
+        self.reset()
+
+    def write(self, text=""):
+        self.out_el.textContent += text + "\n"
+        self.out_el.scrollTop = self.out_el.scrollHeight
+
+    def reset(self, event=None):
+        self.out_el.textContent = ""
+        self.answers = []
+        self.step = 0
+        self.write(self.prompts[0])
+
+    def _on_key(self, event):
+        if event.key != "Enter":
             return
-        
-          for i in range(n - 1, -1, -1):
-            prev = data[i - 1] if i > 0 else data[-1]
-            val = ((data[i] >> 1) | ((data[i] & 1) << 7)) & 0xFF
-            data[i] = val ^ ((prev << 3) & 0xFF) ^ (prev >> 5)
-        
-          last = data[-1]
-          for i in range(n - 1, 0, -1):
-            data[i] = data[i - 1]
-          data[0] = last
-        
-        
-        def mix_keystream(data: bytearray, keystream: bytes, offset: int) -> None:
-          for i in range(len(data)):
-            data[i] ^= keystream[(offset + i) % len(keystream)]
-        
-        
-        def decrypt(token_hex: str, key: bytes, rounds: int = 4) -> str:
-          raw = bytes.fromhex(token_hex)
-          nonce = raw[:16]
-          state = bytearray(raw[16:])
-        
-          stream_len = max(len(state) * (rounds + 1), 32)
-          keystream = derive_keystream(key, nonce, stream_len)
-        
-          for r in range(rounds - 1, -1, -1):
-            round_key = keystream[r % len(keystream)]
-            mix_keystream(state, keystream, r * len(state))
-            invert_permute_and_diffuse(state)
-            invert_substitute_bytes(state, round_key)
-        
-          return bytes(state).decode("utf-8")
-        
-        
-        if __name__ == "__main__":
-          token_hex = input("Input: ").strip()
-          key_input = input("Enter key: ").strip()
-          key_format = "hex"
-        
-          if key_format == "hex":
-            key = bytes.fromhex(key_input)
-          else:
-            key = key_input.encode("utf-8")
-        
-          rounds_input = input("Number of rounds [default 4]: ").strip()
-          rounds = int(rounds_input) if rounds_input else 4
-        
-          try:
-            recovered = decrypt(token_hex, key, rounds=rounds)
-            print(f"Decrypted: {recovered}")
-          except Exception as exc:
-            print(f"failed: {exc}")
-    </py-script>
+        value = self.in_el.value
+        self.in_el.value = ""
+        self.write(f"> {value}")
+        self.answers.append(value)
+        self.step += 1
 
+        if self.step < len(self.prompts):
+            self.write(self.prompts[self.step])
+        else:
+            try:
+                self.handler(self.answers, self.write)
+            except Exception as exc:
+                self.write(f"Error: {exc}")
+            self.write("\n--- Finished. Press Enter or click Restart to run again ---")
+            self.answers = []
+            self.step = 0
+            self.write("\n" + self.prompts[0])
+
+# --- Script 1: Encrypt ---
+def derive_keystream(key: bytes, nonce: bytes, length: int) -> bytes:
+    stream = bytearray()
+    counter = 0
+    while len(stream) < length:
+        block = hashlib.sha256(key + nonce + counter.to_bytes(8, "big")).digest()
+        stream.extend(block)
+        counter += 1
+    return bytes(stream[:length])
+
+def substitute_bytes(data: bytearray, round_key: int) -> None:
+    for i in range(len(data)):
+        data[i] = ((data[i] * 37 + 11 + round_key) % 251) ^ (round_key & 0xFF)
+
+def permute_and_diffuse(data: bytearray) -> None:
+    n = len(data)
+    if n < 2:
+        return
+    first = data[0]
+    for i in range(n - 1):
+        data[i] = data[i + 1]
+    data[-1] = first
+
+    for i in range(n):
+        prev = data[i - 1] if i > 0 else data[-1]
+        val = data[i] ^ ((prev << 3) & 0xFF) ^ (prev >> 5)
+        data[i] = ((val << 1) | (val >> 7)) & 0xFF
+
+def mix_keystream(data: bytearray, keystream: bytes, offset: int) -> None:
+    for i in range(len(data)):
+        data[i] ^= keystream[(offset + i) % len(keystream)]
+
+def encrypt(plaintext: str, key: bytes, rounds: int = 4) -> str:
+    state = bytearray(plaintext.encode("utf-8"))
+    nonce = os.urandom(16)
+    stream_len = max(len(state) * (rounds + 1), 32)
+    keystream = derive_keystream(key, nonce, stream_len)
+
+    for r in range(rounds):
+        round_key = keystream[r % len(keystream)]
+        substitute_bytes(state, round_key)
+        permute_and_diffuse(state)
+        mix_keystream(state, keystream, r * len(state))
+
+    return (nonce + bytes(state)).hex()
+
+def run_encrypt(answers, write):
+    plaintext = answers[0]
+    key_input = answers[1].strip()
+    rounds_input = answers[2].strip()
+
+    if key_input:
+        key = key_input.encode("utf-8")
+    else:
+        key = os.urandom(32)
+        write(f"random key (hex): {key.hex()}")
+
+    rounds = int(rounds_input) if rounds_input else 4
+    ciphertext_hex = encrypt(plaintext, key, rounds=rounds)
+    write(f"Ciphertext (hex): {ciphertext_hex}")
+
+# --- Script 2: Decrypt ---
+def invert_substitute_bytes(data: bytearray, round_key: int) -> None:
+    inv_37 = pow(37, -1, 251)
+    mask = round_key & 0xFF
+    for i in range(len(data)):
+        z = data[i] ^ mask
+        data[i] = ((z - 11 - round_key) * inv_37) % 251
+
+def invert_permute_and_diffuse(data: bytearray) -> None:
+    n = len(data)
+    if n < 2:
+        return
+
+    for i in range(n - 1, -1, -1):
+        prev = data[i - 1] if i > 0 else data[-1]
+        val = ((data[i] >> 1) | ((data[i] & 1) << 7)) & 0xFF
+        data[i] = val ^ ((prev << 3) & 0xFF) ^ (prev >> 5)
+
+    last = data[-1]
+    for i in range(n - 1, 0, -1):
+        data[i] = data[i - 1]
+    data[0] = last
+
+def decrypt(token_hex: str, key: bytes, rounds: int = 4) -> str:
+    raw = bytes.fromhex(token_hex)
+    nonce = raw[:16]
+    state = bytearray(raw[16:])
+    stream_len = max(len(state) * (rounds + 1), 32)
+    keystream = derive_keystream(key, nonce, stream_len)
+
+    for r in range(rounds - 1, -1, -1):
+        round_key = keystream[r % len(keystream)]
+        mix_keystream(state, keystream, r * len(state))
+        invert_permute_and_diffuse(state)
+        invert_substitute_bytes(state, round_key)
+
+    return bytes(state).decode("utf-8")
+
+def run_decrypt(answers, write):
+    token_hex = answers[0].strip()
+    key_input = answers[1].strip()
+    rounds_input = answers[2].strip()
+
+    key = bytes.fromhex(key_input)
+    rounds = int(rounds_input) if rounds_input else 4
+
+    try:
+        recovered = decrypt(token_hex, key, rounds=rounds)
+        write(f"Decrypted: {recovered}")
+    except Exception as exc:
+        write(f"failed: {exc}")
+
+# --- Boot both terminals ---
+enc_term = TerminalSession(
+    "enc-out", "enc-in", "enc-restart",
+    [
+        "Input: ",
+        "Enter key (leave blank to generate random): ",
+        "Number of rounds [default 4]: ",
+    ],
+    run_encrypt,
+)
+
+dec_term = TerminalSession(
+    "dec-out", "dec-in", "dec-restart",
+    [
+        "Input: ",
+        "Enter key (hex): ",
+        "Number of rounds [default 4]: ",
+    ],
+    run_decrypt,
+)
+    </script>
   </body>
 </html>
