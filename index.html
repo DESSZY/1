@@ -1,0 +1,170 @@
+// Source - https://stackoverflow.com/a/73664281
+// Posted by Sreedhar_K, modified by community. See post 'Timeline' for change history
+// Retrieved 2026-12-25, License - CC BY-SA 4.0
+
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Hello World!</title>
+    <!-- linking to PyScript assets -->
+    <link rel="stylesheet" href="https://pyscript.net/alpha/pyscript.css" />
+    <script defer src="https://pyscript.net/alpha/pyscript.js"></script>
+  </head>
+  <body>
+  <!-- Put Python code inside the the <py-script> tag -->
+        <py-script>
+          import hashlib
+          import os
+          
+          
+          def derive_keystream(key: bytes, nonce: bytes, length: int) -> bytes:
+            stream = bytearray()
+            counter = 0
+            while len(stream) < length:
+              block = hashlib.sha256(key + nonce + counter.to_bytes(8, "big")).digest()
+              stream.extend(block)
+              counter += 1
+            return bytes(stream[:length])
+          
+          
+          def substitute_bytes(data: bytearray, round_key: int) -> None:
+            for i in range(len(data)):
+              data[i] = ((data[i] * 37 + 11 + round_key) % 251) ^ (round_key & 0xFF)
+          
+          
+          def permute_and_diffuse(data: bytearray) -> None:
+            n = len(data)
+            if n < 2:
+              return
+            first = data[0]
+            for i in range(n - 1):
+              data[i] = data[i + 1]
+            data[-1] = first
+          
+            for i in range(n):
+              prev = data[i - 1] if i > 0 else data[-1]
+              val = data[i] ^ ((prev << 3) & 0xFF) ^ (prev >> 5)
+              data[i] = ((val << 1) | (val >> 7)) & 0xFF
+          
+          
+          def mix_keystream(data: bytearray, keystream: bytes, offset: int) -> None:
+            for i in range(len(data)):
+              data[i] ^= keystream[(offset + i) % len(keystream)]
+          
+          
+          def encrypt(plaintext: str, key: bytes, rounds: int = 4) -> str:
+            state = bytearray(plaintext.encode("utf-8"))
+            nonce = os.urandom(16)
+          
+            stream_len = max(len(state) * (rounds + 1), 32)
+            keystream = derive_keystream(key, nonce, stream_len)
+          
+            for r in range(rounds):
+              round_key = keystream[r % len(keystream)]
+              substitute_bytes(state, round_key)
+              permute_and_diffuse(state)
+              mix_keystream(state, keystream, r * len(state))
+          
+            return (nonce + bytes(state)).hex()
+          
+          
+          if __name__ == "__main__":
+            plaintext = input("Input: ")
+            key_input = input("Enter key (leave blank to generate random): ").strip()
+          
+            if key_input:
+              key = key_input.encode("utf-8")
+            else:
+              key = os.urandom(32)
+              print(f"random key (hex): {key.hex()}")
+          
+            rounds_input = input("Number of rounds [default 4]: ").strip()
+            rounds = int(rounds_input) if rounds_input else 4
+          
+            ciphertext_hex = encrypt(plaintext, key, rounds=rounds)
+            print(f"Ciphertext (hex): {ciphertext_hex}")
+    </py-script>
+    <py-script>
+        import hashlib
+
+
+        def derive_keystream(key: bytes, nonce: bytes, length: int) -> bytes:
+          stream = bytearray()
+          counter = 0
+          while len(stream) < length:
+            block = hashlib.sha256(key + nonce + counter.to_bytes(8, "big")).digest()
+            stream.extend(block)
+            counter += 1
+          return bytes(stream[:length])
+        
+        
+        def invert_substitute_bytes(data: bytearray, round_key: int) -> None:
+          inv_37 = pow(37, -1, 251)
+          mask = round_key & 0xFF
+          for i in range(len(data)):
+            z = data[i] ^ mask
+            data[i] = ((z - 11 - round_key) * inv_37) % 251
+        
+        
+        def invert_permute_and_diffuse(data: bytearray) -> None:
+          n = len(data)
+          if n < 2:
+            return
+        
+          for i in range(n - 1, -1, -1):
+            prev = data[i - 1] if i > 0 else data[-1]
+            val = ((data[i] >> 1) | ((data[i] & 1) << 7)) & 0xFF
+            data[i] = val ^ ((prev << 3) & 0xFF) ^ (prev >> 5)
+        
+          last = data[-1]
+          for i in range(n - 1, 0, -1):
+            data[i] = data[i - 1]
+          data[0] = last
+        
+        
+        def mix_keystream(data: bytearray, keystream: bytes, offset: int) -> None:
+          for i in range(len(data)):
+            data[i] ^= keystream[(offset + i) % len(keystream)]
+        
+        
+        def decrypt(token_hex: str, key: bytes, rounds: int = 4) -> str:
+          raw = bytes.fromhex(token_hex)
+          nonce = raw[:16]
+          state = bytearray(raw[16:])
+        
+          stream_len = max(len(state) * (rounds + 1), 32)
+          keystream = derive_keystream(key, nonce, stream_len)
+        
+          for r in range(rounds - 1, -1, -1):
+            round_key = keystream[r % len(keystream)]
+            mix_keystream(state, keystream, r * len(state))
+            invert_permute_and_diffuse(state)
+            invert_substitute_bytes(state, round_key)
+        
+          return bytes(state).decode("utf-8")
+        
+        
+        if __name__ == "__main__":
+          token_hex = input("Input: ").strip()
+          key_input = input("Enter key: ").strip()
+          key_format = "hex"
+        
+          if key_format == "hex":
+            key = bytes.fromhex(key_input)
+          else:
+            key = key_input.encode("utf-8")
+        
+          rounds_input = input("Number of rounds [default 4]: ").strip()
+          rounds = int(rounds_input) if rounds_input else 4
+        
+          try:
+            recovered = decrypt(token_hex, key, rounds=rounds)
+            print(f"Decrypted: {recovered}")
+          except Exception as exc:
+            print(f"failed: {exc}")
+    </py-script>
+
+  </body>
+</html>
